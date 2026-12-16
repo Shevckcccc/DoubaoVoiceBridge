@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private let logger = Logger(subsystem: "com.lyp.DoubaoVoiceBridge", category: "app")
     private let coordinator = SessionCoordinator()
+    private let imageHUD = ImagePasteHUD()
     private let images = ImageBridge()
     private let screenshots = ScreenshotCoordinator()
     private var composerShortcut: ComposerShortcut?
@@ -72,9 +73,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return false }
             return self.coordinator.state == .idle && !self.coordinator.isClipboardBusy
         }
-        screenshots.onStatusChange = { [weak self] text, error in self?.setStatus(text, isError: error) }
+        screenshots.onStatusChange = { [weak self] text, error in
+            self?.setStatus(text, isError: error)
+            let waiting = text.hasPrefix("正在同步图片")
+            if waiting || error || text.hasPrefix("已执行") {
+                self?.imageHUD.show(text, error: error, waiting: waiting)
+            }
+        }
         screenshots.start()
-        images.report = { [weak self] in self?.setStatus($0, isError: $1) }
+        images.report = { [weak self] text, error in
+            self?.setStatus(text, isError: error)
+            self?.imageHUD.show(text, error: error)
+        }
         images.viaUU = { [weak self] target, count in
             self?.screenshots.pasteImage(to: target, generation: count)
         }

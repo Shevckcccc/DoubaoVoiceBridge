@@ -371,15 +371,21 @@ final class ScreenshotCoordinator: NSObject {
         panel?.orderOut(nil)
         if activate { target.activate() }
         let progress = total > 1 ? " \(total - remaining.count)/\(total)" : ""
-        report("正在同步图片\(progress)，请保持远端输入框焦点…")
+        let delay = ScreenshotPolicy.syncDelay(bytes: png.count)
+        report("正在同步图片\(progress)，约 \(Int(delay.rounded())) 秒后粘贴，请保持输入框焦点")
         logger.notice("Image staged width=\(image.pixelsWide) height=\(image.pixelsHigh) bytes=\(png.count)")
-        DispatchQueue.main.asyncAfter(deadline: .now() + ScreenshotPolicy.syncDelay(bytes: png.count)) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self else { return }
-            guard ScreenshotPolicy.canPaste(sameClipboard: pasteboard.changeCount == generation,
+            let focused = target.stillFocused()
+            let same = ClipboardImage.matches(pasteboard, generation: generation, png: png)
+            if pasteboard.changeCount != generation {
+                self.logger.notice("Image clipboard rewritten, matching image=\(same)")
+            }
+            guard ScreenshotPolicy.canPaste(sameClipboard: same,
                 sameProcess: !target.application.isTerminated,
-                sameWindow: target.stillFocused()) else {
+                sameWindow: focused) else {
                 self.restoreClipboardIfUnchanged(); self.isBusy = false
-                self.report("焦点或剪贴板已变化，已取消自动粘贴。可从截图工具重试。", error: true)
+                self.report(focused ? "剪贴板内容已变化，已取消自动粘贴。" : "UU 窗口焦点已变化，已取消自动粘贴。", error: true)
                 self.logger.notice("Image paste cancelled because target or clipboard changed")
                 return
             }
@@ -401,12 +407,13 @@ final class ScreenshotCoordinator: NSObject {
                     }
                     // Let the remote editor consume this image before staging the next.
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-                        guard pasteboard.changeCount == generation, target.stillFocused() else {
+                        guard target.stillFocused(),
+                              ClipboardImage.matches(pasteboard, generation: generation, png: png) else {
                             self.isBusy = false
                             self.report("焦点或剪贴板已变化，已取消剩余图片。", error: true)
                             return
                         }
-                        self.deliver(next, to: target, originalCount: generation, activate: false,
+                        self.deliver(next, to: target, originalCount: pasteboard.changeCount, activate: false,
                                      remaining: remaining.dropFirst(), total: total)
                     }
                 case .failure(let error):

@@ -28,6 +28,41 @@ enum ClipboardImage {
         }
     }
 
+    // A clipboard sync may re-encode the image. Never accept a path or rich text
+    // in its place, and never transfer ownership of a rewritten clipboard.
+    static func matches(_ board: NSPasteboard, generation: Int, png: Data) -> Bool {
+        let current = board.changeCount
+        if current == generation { return true }
+        guard let items = board.pasteboardItems, items.count == 1, let item = items.first,
+              item.availableType(from: [.string, .html, .fileURL, .URL, .rtf, .rtfd]) == nil,
+              let type = item.availableType(from: types), let data = item.data(forType: type),
+              data == png || samePixels(png, data) else { return false }
+        return board.changeCount == current
+    }
+
+    private static func samePixels(_ lhs: Data, _ rhs: Data) -> Bool {
+        func image(_ data: Data) -> CGImage? {
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  CGImageSourceGetCount(source) == 1 else { return nil }
+            return CGImageSourceCreateImageAtIndex(source, 0, nil)
+        }
+        guard let a = image(lhs), let b = image(rhs), a.width == b.width, a.height == b.height,
+              let space = CGColorSpace(name: CGColorSpace.sRGB) else { return false }
+        func pixels(_ image: CGImage) -> CGContext? {
+            guard let context = CGContext(data: nil, width: image.width, height: image.height,
+                                          bitsPerComponent: 8, bytesPerRow: image.width * 4, space: space,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            context.setBlendMode(.copy)
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            return context
+        }
+        guard let left = pixels(a), let right = pixels(b) else { return false }
+        return withExtendedLifetime((left, right)) {
+            guard let l = left.data, let r = right.data else { return false }
+            return memcmp(l, r, a.width * a.height * 4) == 0
+        }
+    }
+
     static func images(_ board: NSPasteboard) -> [Data]? {
         guard available(board), let items = board.pasteboardItems else { return nil }
         var result: [Data] = []

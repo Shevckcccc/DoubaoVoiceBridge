@@ -37,6 +37,23 @@ enum ImageTests {
         guard ClipboardImage.images(board)?.count == 1 else { return ["PNG with HTML"] }
         let item = ClipboardImage.item(png: png, tiff: bitmap.tiffRepresentation!)
         guard Set(item.types) == [.png, .tiff] else { return ["non-image clipboard representation"] }
+        let generation = board.changeCount
+        board.clearContents()
+        board.setData(png, forType: .png)
+        guard ClipboardImage.matches(board, generation: generation, png: png) else { return ["rewritten PNG"] }
+        board.clearContents()
+        board.setData(NSBitmapImageRep(data: png)!.tiffRepresentation!, forType: .tiff)
+        guard ClipboardImage.matches(board, generation: generation, png: png) else { return ["equivalent TIFF"] }
+        board.setString("new text", forType: .string)
+        guard !ClipboardImage.matches(board, generation: generation, png: png) else { return ["mixed clipboard"] }
+        board.clearContents()
+        let changed = bitmap
+        changed.bitmapData![0] = bitmap.bitmapData![0] > 127 ? 0 : 255
+        board.setData(changed.representation(using: .png, properties: [:])!, forType: .png)
+        guard !ClipboardImage.matches(board, generation: generation, png: png) else { return ["changed pixel"] }
+        board.clearContents()
+        board.setString("new text", forType: .string)
+        guard !ClipboardImage.matches(board, generation: generation, png: png) else { return ["new text"] }
         guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: true) else { return ["key event"] }
         event.flags = .maskCommand
         guard !ImageBridge.isPaste(event) else { return ["ordinary command V intercepted"] }
