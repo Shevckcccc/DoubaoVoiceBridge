@@ -2,6 +2,19 @@ import AppKit
 
 enum ImageTests {
     static func run() -> [String] {
+        let main = ScreenshotWindowInfo(title: "", size: CGSize(width: 1440, height: 900),
+                                        isFloatingOverlay: true, isMain: true)
+        let displays = ["显示屏 1"]
+        func select(_ windows: [ScreenshotWindowInfo], _ entries: [String]) -> Int? {
+            ScreenshotWindowSelection.unlabeledIndex(windows: windows, displayMenuEntries: entries,
+                                                     forImageShortcut: true)
+        }
+        var overlay = main
+        overlay.isMain = false
+        guard select([main], displays) == 0, select([overlay], displays) == nil,
+              select([main, overlay], displays) == nil, select([main], displays + displays) == nil,
+              ScreenshotWindowSelection.unlabeledIndex(windows: [main], displayMenuEntries: displays) == nil
+        else { return ["UU shortcut floating control window selection"] }
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         board.setString("blob:https://example.invalid/demo", forType: .string)

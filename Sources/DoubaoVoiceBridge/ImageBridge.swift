@@ -47,7 +47,7 @@ final class ImageBridge {
         swallowed = true
         // Resolve AX windows and decode outside the event tap.
         DispatchQueue.main.async {
-            guard let target = ScreenshotDestination.resolve(), target.stillFocused(),
+            guard let target = ScreenshotDestination.resolve(forImageShortcut: true), target.stillFocused(),
                   generation == NSPasteboard.general.changeCount else {
                 self.report("图片未粘贴，请确认 UU 画面和剪贴板", true)
                 NSSound.beep()

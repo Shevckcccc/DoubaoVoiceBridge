@@ -21,18 +21,26 @@ struct ScreenshotWindowInfo {
     var isFloatingOverlay = false
     var isMain = false
 
-    var isUnlabeledContent: Bool {
+    var isUnlabeledLargeWindow: Bool {
         title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && size.width >= 320 && size.height >= 200
-            && !isFloatingOverlay
+    }
+
+    var isUnlabeledContent: Bool {
+        isUnlabeledLargeWindow && !isFloatingOverlay
     }
 }
 
 enum ScreenshotWindowSelection {
     // Fullscreen UU hides the display label with its toolbar. Its Window menu
     // still lists connected displays. Never guess between devices or windows.
-    static func unlabeledIndex(windows: [ScreenshotWindowInfo], displayMenuEntries: [String]) -> Int? {
+    static func unlabeledIndex(windows: [ScreenshotWindowInfo], displayMenuEntries: [String],
+                               forImageShortcut: Bool = false) -> Int? {
         guard displayMenuEntries.count == 1 else { return nil }
+        // UU can embed its floating control in the only main window. The
+        // shortcut also checks exact foreground focus before staging the image.
+        if forImageShortcut, windows.count == 1, windows[0].isMain,
+           windows[0].isUnlabeledLargeWindow { return 0 }
         let candidates = windows.indices.filter { windows[$0].isUnlabeledContent }
         if candidates.count == 1 { return candidates[0] }
         let main = candidates.filter { windows[$0].isMain }
@@ -102,7 +110,7 @@ final class ScreenshotDestination {
         let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
         return children.prefix(100).flatMap { displayMenuEntries($0, depth: depth + 1) }
     }
-    static func resolve() -> ScreenshotDestination? {
+    static func resolve(forImageShortcut: Bool = false) -> ScreenshotDestination? {
         guard let app = NSWorkspace.shared.runningApplications.first(where: {
             $0.bundleIdentifier == AppDelegate.uuRemoteBundleIdentifier && !$0.isTerminated
         }) else { return nil }
@@ -139,7 +147,7 @@ final class ScreenshotDestination {
             "UU destination candidates windows=\(windows.count) labeled=\(screens.count) displayMenuEntries=\(entries.count) unlabeledContent=\(contentCount) large=\(largeCount) emptyTitle=\(emptyTitleCount) overlay=\(overlayCount) main=\(mainCount)"
         )
         guard let index = ScreenshotWindowSelection.unlabeledIndex(
-            windows: infos, displayMenuEntries: entries
+            windows: infos, displayMenuEntries: entries, forImageShortcut: forImageShortcut
         ) else { return nil }
         return ScreenshotDestination(application: app, window: windows[index], label: entries[0])
     }

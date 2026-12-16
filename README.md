@@ -12,7 +12,7 @@
 
 ## 此 fork 的修复
 
-本仓库 fork 自 [yupeng316888-create/DoubaoVoiceBridge](https://github.com/yupeng316888-create/DoubaoVoiceBridge)，保留原作者的 MIT 许可。当前 fork 版本为 **2.7.1（build 15）**。
+本仓库 fork 自 [yupeng316888-create/DoubaoVoiceBridge](https://github.com/yupeng316888-create/DoubaoVoiceBridge)，保留原作者的 MIT 许可。当前 fork 版本为 **2.7.2（build 16）**。
 
 2.7.1 将普通 ⌘V 完全交给原应用处理。仅在 UU 前台按 ⇧⌘V 时，工具才通过快捷键处理单张图片，将真实图像转成 PNG 和 TIFF 后交给 UU，去掉路径、网页地址及 HTML。成功后剪贴板保留转换后的图片。最长边限制为 4096 像素，PNG 超过 16 MiB 时缩到最长边 1920 像素。普通文字、纯链接和多文件复制仍交由 UU 处理。只有链接时请用“复制图片”或框选截图。工具无法确认远端编辑器是否收到附件。
 
