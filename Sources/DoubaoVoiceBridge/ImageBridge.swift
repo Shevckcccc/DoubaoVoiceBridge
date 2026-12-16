@@ -24,14 +24,14 @@ final class ImageBridge {
                 return Unmanaged.passUnretained(event)
             }, userInfo: Unmanaged.passUnretained(self).toOpaque())
         guard let tap, let source = CFMachPortCreateRunLoopSource(nil, tap, 0)
-        else { report("图片 ⌘V 需要辅助功能和输入监控权限", true); return }
+        else { report("图片 ⇧⌘V 需要辅助功能和输入监控权限", true); return }
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
     }
 
     static func isPaste(_ event: CGEvent) -> Bool {
         event.getIntegerValueField(.keyboardEventKeycode) == Int64(kVK_ANSI_V) &&
         event.getIntegerValueField(.eventSourceUserData) != ControlHoldMonitor.syntheticEventMarker &&
-        event.flags.intersection([.maskCommand, .maskShift, .maskAlternate, .maskControl, .maskSecondaryFn]) == .maskCommand
+        event.flags.intersection([.maskCommand, .maskShift, .maskAlternate, .maskControl, .maskSecondaryFn]) == [.maskShift, .maskCommand]
     }
 
     private func consume(_ type: CGEventType, _ event: CGEvent) -> Bool {

@@ -230,7 +230,7 @@ final class ScreenshotCoordinator: NSObject {
             state.textColor = .secondaryLabelColor
             statusLabel = state
             let capture = NSButton(title: "开始截图（⌥⇧S）", target: self, action: #selector(beginCapture))
-            let clipboard = NSButton(title: "粘贴剪贴板中的图片", target: self, action: #selector(pasteClipboardImage))
+            let clipboard = NSButton(title: "粘贴剪贴板中的图片（UU 中按 ⇧⌘V）", target: self, action: #selector(pasteClipboardImage))
             let retry = NSButton(title: "重新粘贴上一张截图", target: self, action: #selector(retryLastImage))
             let stack = NSStackView(views: [title, help, capture, clipboard, retry, state])
             stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 12

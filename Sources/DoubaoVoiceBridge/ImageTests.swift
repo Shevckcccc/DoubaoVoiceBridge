@@ -26,10 +26,12 @@ enum ImageTests {
         guard Set(item.types) == [.png, .tiff] else { return ["non-image clipboard representation"] }
         guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: true) else { return ["key event"] }
         event.flags = .maskCommand
-        guard ImageBridge.isPaste(event) else { return ["command V"] }
+        guard !ImageBridge.isPaste(event) else { return ["ordinary command V intercepted"] }
         event.flags.insert(.maskShift)
+        guard ImageBridge.isPaste(event) else { return ["shift command V"] }
+        event.flags.insert(.maskControl)
         guard !ImageBridge.isPaste(event) else { return ["other shortcut"] }
-        event.flags = .maskCommand
+        event.flags.remove(.maskControl)
         event.setIntegerValueField(.eventSourceUserData, value: ControlHoldMonitor.syntheticEventMarker)
         guard !ImageBridge.isPaste(event) else { return ["paste recursion"] }
         board.clearContents()
