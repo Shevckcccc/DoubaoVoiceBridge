@@ -123,7 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func setStatus(_ text: String, isError: Bool) {
         let syncing = text.hasPrefix("正在同步图片")
         statusItem?.length = syncing ? NSStatusItem.variableLength : NSStatusItem.squareLength
-        statusItem?.button?.title = syncing ? " 同步中…" : ""
+        statusItem?.button?.title = syncing ? " 同步中" + text.dropFirst("正在同步图片".count).prefix { $0 != "，" } + "…" : ""
         statusText = text
         statusIsError = isError
         rebuildMenu()

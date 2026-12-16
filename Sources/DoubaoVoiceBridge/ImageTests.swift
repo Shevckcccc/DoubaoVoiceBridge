@@ -28,13 +28,13 @@ enum ImageTests {
         catch { return ["temporary JPEG"] }
         board.clearContents()
         board.writeObjects([file as NSURL])
-        guard let png = ClipboardImage.png(board), NSBitmapImageRep(data: png)?.pixelsWide == 4 else {
+        guard let png = ClipboardImage.images(board)?.first, NSBitmapImageRep(data: png)?.pixelsWide == 4 else {
             return ["Finder JPEG"]
         }
         board.clearContents()
         board.setData(png, forType: .png)
         board.setString("<img src='blob:invalid'>", forType: .html)
-        guard ClipboardImage.png(board) != nil else { return ["PNG with HTML"] }
+        guard ClipboardImage.images(board)?.count == 1 else { return ["PNG with HTML"] }
         let item = ClipboardImage.item(png: png, tiff: bitmap.tiffRepresentation!)
         guard Set(item.types) == [.png, .tiff] else { return ["non-image clipboard representation"] }
         guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: true) else { return ["key event"] }
@@ -48,8 +48,18 @@ enum ImageTests {
         event.setIntegerValueField(.eventSourceUserData, value: ControlHoldMonitor.syntheticEventMarker)
         guard !ImageBridge.isPaste(event) else { return ["paste recursion"] }
         board.clearContents()
-        board.writeObjects([file as NSURL, file.deletingPathExtension().appendingPathExtension("png") as NSURL])
-        guard !ClipboardImage.available(board) else { return ["multiple files"] }
+        let second = file.deletingPathExtension().appendingPathExtension("png")
+        let third = file.deletingPathExtension().appendingPathExtension("tiff")
+        defer { try? FileManager.default.removeItem(at: second); try? FileManager.default.removeItem(at: third) }
+        do {
+            try png.write(to: second)
+            try bitmap.tiffRepresentation!.write(to: third)
+        } catch { return ["temporary image files"] }
+        board.writeObjects([file, second, third] as [NSURL])
+        guard ClipboardImage.images(board)?.count == 3 else { return ["three image files"] }
+        board.clearContents()
+        board.writeObjects([file, file.appendingPathExtension("txt")] as [NSURL])
+        guard !ClipboardImage.available(board) else { return ["mixed files"] }
         return []
     }
 }

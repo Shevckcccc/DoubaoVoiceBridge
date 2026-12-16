@@ -330,17 +330,18 @@ final class ScreenshotCoordinator: NSObject {
     }
     func pasteImage(to target: ScreenshotDestination, generation: Int, activate: Bool = false) {
         guard !isBusy, canStart() else { NSSound.beep(); return }
-        guard let png = ClipboardImage.png(.general), generation == NSPasteboard.general.changeCount else {
-            report("请重新复制一张图片或照片文件。", error: true); return
+        guard let images = ClipboardImage.images(.general), generation == NSPasteboard.general.changeCount else {
+            report("图片读取失败、总大小超过 96 MiB 或剪贴板已变化，请分批重新复制。", error: true); return
         }
-        isBusy = true; deliver(png, to: target, originalCount: generation, activate: activate)
+        isBusy = true; deliver(images[0], to: target, originalCount: generation, activate: activate, remaining: images.dropFirst(), total: images.count)
     }
     @objc func retryLastImage() {
         guard let target = acquireDestination() else { return }
         guard let png = capturedPNG else { report("还没有可重试的截图。", error: true); return }
         isBusy = true; deliver(png, to: target)
     }
-    private func deliver(_ png: Data, to target: ScreenshotDestination, originalCount: Int? = nil, activate: Bool = true) {
+    private func deliver(_ png: Data, to target: ScreenshotDestination, originalCount: Int? = nil, activate: Bool = true,
+                         remaining: ArraySlice<Data> = [], total: Int = 1) {
         guard png.count <= ScreenshotPolicy.maximumPNGBytes,
               let image = NSBitmapImageRep(data: png), image.pixelsWide > 0, image.pixelsHigh > 0,
               image.pixelsWide * image.pixelsHigh <= ScreenshotPolicy.maximumPixels,
@@ -369,7 +370,8 @@ final class ScreenshotCoordinator: NSObject {
         let generation = pasteboard.changeCount
         panel?.orderOut(nil)
         if activate { target.activate() }
-        report("正在同步图片，请保持远端输入框焦点…")
+        let progress = total > 1 ? " \(total - remaining.count)/\(total)" : ""
+        report("正在同步图片\(progress)，请保持远端输入框焦点…")
         logger.notice("Image staged width=\(image.pixelsWide) height=\(image.pixelsHigh) bytes=\(png.count)")
         DispatchQueue.main.asyncAfter(deadline: .now() + ScreenshotPolicy.syncDelay(bytes: png.count)) { [weak self] in
             guard let self else { return }
@@ -385,14 +387,28 @@ final class ScreenshotCoordinator: NSObject {
                 guard let self else { return }
                 switch result {
                 case .success:
-                    self.report("已执行图片粘贴，未发送消息。")
+
                     self.logger.notice("Image Command-V completed; no Return or send action")
                     // A successful screenshot replaces the clipboard, like native Copy Screenshot.
                     // UU may still be transferring/decoding the image after the key sequence.
                     // A timed restore can overwrite the remote image before the editor consumes it.
                     self.clipboardSnapshot = nil
                     self.ownClipboardCount = nil
-                    self.isBusy = false
+                    guard let next = remaining.first else {
+                        self.isBusy = false
+                        self.report("已执行 \(total) 次图片粘贴，未发送消息。")
+                        return
+                    }
+                    // Let the remote editor consume this image before staging the next.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                        guard pasteboard.changeCount == generation, target.stillFocused() else {
+                            self.isBusy = false
+                            self.report("焦点或剪贴板已变化，已取消剩余图片。", error: true)
+                            return
+                        }
+                        self.deliver(next, to: target, originalCount: generation, activate: false,
+                                     remaining: remaining.dropFirst(), total: total)
+                    }
                 case .failure(let error):
                     self.restoreClipboardIfUnchanged(); self.isBusy = false
                     self.report(error.localizedDescription, error: true)

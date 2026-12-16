@@ -13,7 +13,7 @@ enum ClipboardImage {
         return image
     }
 
-    static func file(_ board: NSPasteboard) -> URL? {
+    static func file(_ board: NSPasteboardItem) -> URL? {
         guard let raw = board.string(forType: .fileURL), let url = URL(string: raw),
               url.isFileURL, UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true
         else { return nil }
@@ -21,13 +21,26 @@ enum ClipboardImage {
     }
 
     static func available(_ board: NSPasteboard) -> Bool {
-        guard board.pasteboardItems?.count == 1 else { return false }
-        if board.availableType(from: [.fileURL]) != nil { return file(board) != nil }
-        return board.availableType(from: types) != nil
+        guard let items = board.pasteboardItems, !items.isEmpty else { return false }
+        return items.allSatisfy { item in
+            if item.types.contains(.fileURL) { return file(item) != nil }
+            return item.availableType(from: types) != nil
+        }
     }
 
-    static func png(_ board: NSPasteboard) -> Data? {
-        guard available(board) else { return nil }
+    static func images(_ board: NSPasteboard) -> [Data]? {
+        guard available(board), let items = board.pasteboardItems else { return nil }
+        var result: [Data] = []
+        var remaining = 96 * 1024 * 1024
+        for item in items {
+            guard let data = autoreleasepool(invoking: { png(item) }), data.count <= remaining else { return nil }
+            remaining -= data.count
+            result.append(data)
+        }
+        return result.isEmpty ? nil : result
+    }
+
+    private static func png(_ board: NSPasteboardItem) -> Data? {
         if let url = file(board) {
             guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
             return encode(source)
