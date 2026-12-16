@@ -570,9 +570,10 @@ enum SelfTests {
         }
 
         failures.append(contentsOf: InputHistorySelfTests.run())
+        failures.append(contentsOf: ImageTests.run())
 
         if failures.isEmpty {
-            print("SELF_TEST_OK groups=28 (incremental ten-version history + legacy compaction + loss recovery + abrupt exit + IME editor)")
+            print("SELF_TEST_OK groups=29 (incremental ten-version history + legacy compaction + loss recovery + abrupt exit + IME editor)")
             return true
         }
         for failure in failures {

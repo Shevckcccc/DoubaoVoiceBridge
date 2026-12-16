@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private let logger = Logger(subsystem: "com.lyp.DoubaoVoiceBridge", category: "app")
     private let coordinator = SessionCoordinator()
+    private let images = ImageBridge()
     private let screenshots = ScreenshotCoordinator()
     private var composerShortcut: ComposerShortcut?
     private var statusMenu: NSMenu?
@@ -73,6 +74,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         screenshots.onStatusChange = { [weak self] text, error in self?.setStatus(text, isError: error) }
         screenshots.start()
+        images.report = { [weak self] in self?.setStatus($0, isError: $1) }
+        images.viaUU = { [weak self] target, count in
+            self?.screenshots.pasteImage(to: target, generation: count)
+        }
+        images.start()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -81,6 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        images.stop()
         composerShortcut?.stop()
         coordinator.prepareForTermination()
         screenshots.prepareForTermination()
@@ -114,6 +121,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func setStatus(_ text: String, isError: Bool) {
+        let syncing = text.hasPrefix("正在同步图片")
+        statusItem?.length = syncing ? NSStatusItem.variableLength : NSStatusItem.squareLength
+        statusItem?.button?.title = syncing ? " 同步中…" : ""
         statusText = text
         statusIsError = isError
         rebuildMenu()

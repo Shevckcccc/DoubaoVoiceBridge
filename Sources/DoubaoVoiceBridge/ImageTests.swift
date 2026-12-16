@@ -1,0 +1,40 @@
+import AppKit
+
+enum ImageTests {
+    static func run() -> [String] {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.setString("blob:https://example.invalid/demo", forType: .string)
+        guard !ClipboardImage.available(board) else { return ["plain text intercepted"] }
+        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 4, pixelsHigh: 3,
+            bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jpg")
+        defer { try? FileManager.default.removeItem(at: file) }
+        do { try bitmap.representation(using: .jpeg, properties: [:])!.write(to: file) }
+        catch { return ["temporary JPEG"] }
+        board.clearContents()
+        board.writeObjects([file as NSURL])
+        guard let png = ClipboardImage.png(board), NSBitmapImageRep(data: png)?.pixelsWide == 4 else {
+            return ["Finder JPEG"]
+        }
+        board.clearContents()
+        board.setData(png, forType: .png)
+        board.setString("<img src='blob:invalid'>", forType: .html)
+        guard ClipboardImage.png(board) != nil else { return ["PNG with HTML"] }
+        let item = ClipboardImage.item(png: png, tiff: bitmap.tiffRepresentation!)
+        guard Set(item.types) == [.png, .tiff] else { return ["non-image clipboard representation"] }
+        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: true) else { return ["key event"] }
+        event.flags = .maskCommand
+        guard ImageBridge.isPaste(event) else { return ["command V"] }
+        event.flags.insert(.maskShift)
+        guard !ImageBridge.isPaste(event) else { return ["other shortcut"] }
+        event.flags = .maskCommand
+        event.setIntegerValueField(.eventSourceUserData, value: ControlHoldMonitor.syntheticEventMarker)
+        guard !ImageBridge.isPaste(event) else { return ["paste recursion"] }
+        board.clearContents()
+        board.writeObjects([file as NSURL, file.deletingPathExtension().appendingPathExtension("png") as NSURL])
+        guard !ClipboardImage.available(board) else { return ["multiple files"] }
+        return []
+    }
+}
