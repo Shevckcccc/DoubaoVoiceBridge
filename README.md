@@ -30,7 +30,9 @@
 
 ## 下载与安装
 
-此 fork 可按下文从源码构建，产物位于 `dist/远控听写.app`。原作者的 v2.4.1 压缩包仍可在[上游 Releases](https://github.com/yupeng316888-create/DoubaoVoiceBridge/releases) 下载，但不包含上述修复。
+在 [本仓库 Releases](https://github.com/Shevckcccc/DoubaoVoiceBridge/releases/latest) 下载最新的 `DoubaoVoiceBridge-*-universal.zip`，解压后将“远控听写.app”拖入本机“应用程序”并打开。首次打开若被 macOS 拦截，可在“系统设置 → 隐私与安全性”中确认打开。随后按下文授予所需权限。远端 Mac 只需安装 UU 远程。
+
+也可以按下文从源码构建，产物位于 `dist/远控听写.app`。
 
 更新时备份并替换 `.app` 即可，保留 `~/Library/Application Support/DoubaoVoiceBridge/InputHistory/`；历史存放在应用包外，不能作为升级清理内容删除。
 
