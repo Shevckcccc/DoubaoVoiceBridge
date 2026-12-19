@@ -15,6 +15,38 @@ enum ScreenshotPolicy {
     }
 }
 
+struct ScreenshotWindowInfo {
+    let title: String
+    let size: CGSize
+    var isFloatingOverlay = false
+    var isMain = false
+
+    var isUnlabeledContent: Bool {
+        title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && size.width >= 320 && size.height >= 200
+            && !isFloatingOverlay
+    }
+}
+
+enum ScreenshotWindowSelection {
+    // Fullscreen UU hides the display label with its toolbar. Its Window menu
+    // still lists connected displays. Never guess between devices or windows.
+    static func unlabeledIndex(windows: [ScreenshotWindowInfo], displayMenuEntries: [String]) -> Int? {
+        guard displayMenuEntries.count == 1 else { return nil }
+        let candidates = windows.indices.filter { windows[$0].isUnlabeledContent }
+        if candidates.count == 1 { return candidates[0] }
+        let main = candidates.filter { windows[$0].isMain }
+        return main.count == 1 ? main[0] : nil
+    }
+}
+
+enum ScreenshotFocusPolicy {
+    static func accepts(frontmost: Bool, exactWindow: Bool, floatingOverlay: Bool,
+                        sameResolvedTarget: Bool) -> Bool {
+        frontmost && (exactWindow || (floatingOverlay && sameResolvedTarget))
+    }
+}
+
 final class ScreenshotDestination {
     let application: NSRunningApplication
     let window: AXUIElement
@@ -39,6 +71,37 @@ final class ScreenshotDestination {
         }
         return nil
     }
+    static func windowInfo(_ element: AXUIElement) -> ScreenshotWindowInfo {
+        let title = attribute(element, kAXTitleAttribute) as? String ?? ""
+        var size = CGSize.zero
+        if let raw = attribute(element, kAXSizeAttribute), CFGetTypeID(raw) == AXValueGetTypeID() {
+            let value = unsafeDowncast(raw, to: AXValue.self)
+            if AXValueGetType(value) == .cgSize { AXValueGetValue(value, .cgSize, &size) }
+        }
+        return ScreenshotWindowInfo(title: title, size: size,
+            isFloatingOverlay: containsFloatingControl(element))
+    }
+    static func containsFloatingControl(_ element: AXUIElement, depth: Int = 0) -> Bool {
+        guard depth < 7 else { return false }
+        if attribute(element, kAXRoleAttribute) as? String == kAXImageRole {
+            for name in [kAXDescriptionAttribute, kAXTitleAttribute, kAXValueAttribute, kAXIdentifierAttribute] {
+                if let value = attribute(element, name) as? String,
+                   value.contains("floating ball image") { return true }
+            }
+        }
+        let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
+        return children.prefix(80).contains { containsFloatingControl($0, depth: depth + 1) }
+    }
+    static func displayMenuEntries(_ element: AXUIElement, depth: Int = 0) -> [String] {
+        guard depth < 8 else { return [] }
+        if attribute(element, kAXRoleAttribute) as? String == kAXMenuItemRole,
+           let title = attribute(element, kAXTitleAttribute) as? String,
+           title.hasPrefix("显示屏"), title.count < 120 {
+            return [title]
+        }
+        let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
+        return children.prefix(100).flatMap { displayMenuEntries($0, depth: depth + 1) }
+    }
     static func resolve() -> ScreenshotDestination? {
         guard let app = NSWorkspace.shared.runningApplications.first(where: {
             $0.bundleIdentifier == AppDelegate.uuRemoteBundleIdentifier && !$0.isTerminated
@@ -54,7 +117,31 @@ final class ScreenshotDestination {
             guard let label = screenLabel(w) else { return nil }
             return ScreenshotDestination(application: app, window: w, label: label)
         }
-        return screens.count == 1 ? screens[0] : nil
+        if screens.count == 1 { return screens[0] }
+        guard screens.isEmpty else { return nil }
+        var entries: [String] = []
+        if let rawMenu = attribute(element, kAXMenuBarAttribute),
+           CFGetTypeID(rawMenu) == AXUIElementGetTypeID() {
+            entries = displayMenuEntries(unsafeDowncast(rawMenu, to: AXUIElement.self))
+        }
+        let mainWindow = attribute(element, kAXMainWindowAttribute)
+        let infos = windows.map { window -> ScreenshotWindowInfo in
+            var info = windowInfo(window)
+            if let mainWindow { info.isMain = CFEqual(mainWindow, window) }
+            return info
+        }
+        let contentCount = infos.filter(\.isUnlabeledContent).count
+        let largeCount = infos.filter { $0.size.width >= 320 && $0.size.height >= 200 }.count
+        let emptyTitleCount = infos.filter { $0.title.isEmpty }.count
+        let overlayCount = infos.filter(\.isFloatingOverlay).count
+        let mainCount = infos.filter(\.isMain).count
+        Logger(subsystem: "com.lyp.DoubaoVoiceBridge", category: "screenshot").notice(
+            "UU destination candidates windows=\(windows.count) labeled=\(screens.count) displayMenuEntries=\(entries.count) unlabeledContent=\(contentCount) large=\(largeCount) emptyTitle=\(emptyTitleCount) overlay=\(overlayCount) main=\(mainCount)"
+        )
+        guard let index = ScreenshotWindowSelection.unlabeledIndex(
+            windows: infos, displayMenuEntries: entries
+        ) else { return nil }
+        return ScreenshotDestination(application: app, window: windows[index], label: entries[0])
     }
     func activate() {
         application.activate(options: [.activateIgnoringOtherApps])
@@ -63,10 +150,24 @@ final class ScreenshotDestination {
     }
     func stillFocused() -> Bool {
         guard !application.isTerminated,
-              NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier,
               let current = Self.attribute(AXUIElementCreateApplication(application.processIdentifier), kAXFocusedWindowAttribute)
         else { return false }
-        return CFEqual(window, current)
+        guard CFGetTypeID(current) == AXUIElementGetTypeID() else { return false }
+        let frontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier
+        let exact = CFEqual(window, current)
+        let info = Self.windowInfo(unsafeDowncast(current, to: AXUIElement.self))
+        var sameResolvedTarget = false
+        // UU may make its floating overlay both focused and main. Re-resolve
+        // the unique remote content and require the original window identity.
+        if !exact, info.isFloatingOverlay, let resolved = Self.resolve() {
+            sameResolvedTarget = resolved.application.processIdentifier == application.processIdentifier
+                && CFEqual(resolved.window, window)
+        }
+        Logger(subsystem: "com.lyp.DoubaoVoiceBridge", category: "screenshot").notice(
+            "UU image focus frontmost=\(frontmost) exactWindow=\(exact) floatingOverlay=\(info.isFloatingOverlay) sameResolvedTarget=\(sameResolvedTarget)"
+        )
+        return ScreenshotFocusPolicy.accepts(frontmost: frontmost, exactWindow: exact,
+            floatingOverlay: info.isFloatingOverlay, sameResolvedTarget: sameResolvedTarget)
     }
 }
 
@@ -145,21 +246,23 @@ final class ScreenshotCoordinator: NSObject {
     }
     private func acquireDestination() -> ScreenshotDestination? {
         guard !isBusy, canStart() else {
-            report("正在听写或传送内容，请完成后再截图。", error: true); return nil
+            report("正在听写或传送内容，请完成后再截图。", error: true); showTools(); return nil
         }
         guard AXIsProcessTrusted(), let target = ScreenshotDestination.resolve() else {
-            report("请先打开 UU 的远端屏幕并点好输入框，再使用截图。", error: true); showTools(); return nil
+            report("未能确定 UU 远端窗口。请点一下要接收图片的远端输入框；多个远端窗口时请先选定目标。", error: true)
+            logger.error("Screenshot destination could not be resolved")
+            showTools(); return nil
         }
         return target
     }
     @objc func beginCapture() {
-        guard let target = acquireDestination() else { return }
         guard CGPreflightScreenCaptureAccess() else {
             report("缺少录屏权限：请在系统设置的“录屏与系统录音”中开启远控听写，并重新打开本应用。", error: true)
             logger.error("Capture blocked before launch: screen recording permission missing")
             showTools()
             return
         }
+        guard let target = acquireDestination() else { return }
         isBusy = true; panel?.orderOut(nil)
         report("请框选本机截图区域；Esc 取消。")
         waitForModifiers(deadline: Date().addingTimeInterval(3)) { [weak self] in
@@ -253,12 +356,14 @@ final class ScreenshotCoordinator: NSObject {
         logger.notice("Image staged width=\(image.pixelsWide) height=\(image.pixelsHigh) bytes=\(png.count)")
         DispatchQueue.main.asyncAfter(deadline: .now() + ScreenshotPolicy.syncDelay(bytes: png.count)) { [weak self] in
             guard let self else { return }
-            guard ScreenshotPolicy.canPaste(sameClipboard: pasteboard.changeCount == generation,
-                sameProcess: !target.application.isTerminated,
-                sameWindow: target.stillFocused()) else {
+            let sameClipboard = pasteboard.changeCount == generation
+            let sameProcess = !target.application.isTerminated
+            let sameWindow = target.stillFocused()
+            guard ScreenshotPolicy.canPaste(sameClipboard: sameClipboard,
+                sameProcess: sameProcess, sameWindow: sameWindow) else {
                 self.restoreClipboardIfUnchanged(); self.isBusy = false
                 self.report("焦点或剪贴板已变化，已取消自动粘贴。可从截图工具重试。", error: true)
-                self.logger.notice("Image paste cancelled because target or clipboard changed")
+                self.logger.notice("Image paste cancelled sameClipboard=\(sameClipboard) sameProcess=\(sameProcess) sameWindow=\(sameWindow)")
                 return
             }
             ClipboardKeyboardPaster.postCommandV { [weak self] result in

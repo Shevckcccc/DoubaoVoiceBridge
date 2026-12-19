@@ -451,8 +451,44 @@ enum SelfTests {
             check(ScreenshotPolicy.syncDelay(bytes: 20 * 1024 * 1024), 15, "bounded image sync window")
         }
 
+        do {
+            let home = ScreenshotWindowInfo(title: "网易UU远程", size: CGSize(width: 1000, height: 700))
+            let remote = ScreenshotWindowInfo(title: "", size: CGSize(width: 1920, height: 1080))
+            let floating = ScreenshotWindowInfo(title: "", size: CGSize(width: 80, height: 30))
+            check(ScreenshotWindowSelection.unlabeledIndex(windows: [floating, remote, home],
+                displayMenuEntries: ["显示屏1"]), 1, "fullscreen remote selected without toolbar label")
+            check(ScreenshotWindowSelection.unlabeledIndex(windows: [floating, home],
+                displayMenuEntries: ["显示屏1"]), nil, "home and floating toolbar are not screenshot targets")
+            check(ScreenshotWindowSelection.unlabeledIndex(windows: [remote],
+                displayMenuEntries: []), nil, "unlabeled window alone does not prove a remote session")
+            check(ScreenshotWindowSelection.unlabeledIndex(windows: [remote],
+                displayMenuEntries: ["显示屏1", "显示屏1"]), nil, "same display labels across devices remain ambiguous")
+            check(ScreenshotWindowSelection.unlabeledIndex(windows: [remote, remote],
+                displayMenuEntries: ["显示屏1"]), nil, "multiple large unlabeled windows are not guessed")
+            let fullscreenOverlay = ScreenshotWindowInfo(title: "", size: CGSize(width: 1920, height: 1080),
+                isFloatingOverlay: true)
+            check(ScreenshotWindowSelection.unlabeledIndex(windows: [fullscreenOverlay, remote, home],
+                displayMenuEntries: ["显示屏1"]), 1, "fullscreen-sized floating overlay is excluded")
+            let main = ScreenshotWindowInfo(title: "", size: CGSize(width: 1920, height: 1080), isMain: true)
+            check(ScreenshotWindowSelection.unlabeledIndex(windows: [remote, main],
+                displayMenuEntries: ["显示屏1"]), 1, "unique main window identifies the sole remote display")
+        }
+
+        do {
+            check(ScreenshotFocusPolicy.accepts(frontmost: true, exactWindow: false,
+                floatingOverlay: true, sameResolvedTarget: true), true, "fullscreen overlay preserves original remote target")
+            check(ScreenshotFocusPolicy.accepts(frontmost: true, exactWindow: false,
+                floatingOverlay: true, sameResolvedTarget: false), false, "overlay cannot redirect to a different remote window")
+            check(ScreenshotFocusPolicy.accepts(frontmost: true, exactWindow: false,
+                floatingOverlay: false, sameResolvedTarget: true), false, "unrelated UU window cannot receive image")
+            check(ScreenshotFocusPolicy.accepts(frontmost: false, exactWindow: true,
+                floatingOverlay: false, sameResolvedTarget: true), false, "background UU cannot receive image")
+            check(ScreenshotFocusPolicy.accepts(frontmost: true, exactWindow: true,
+                floatingOverlay: false, sameResolvedTarget: false), true, "normal focused remote still receives image")
+        }
+
         if failures.isEmpty {
-            print("SELF_TEST_OK groups=16 (repeated holds + unknown hardware + consecutive delivery + voice/image guards)")
+            print("SELF_TEST_OK groups=18 (repeated holds + consecutive delivery + fullscreen target/focus + voice/image guards)")
             return true
         }
         for failure in failures {
